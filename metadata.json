@@ -1,0 +1,6 @@
+{
+  "name": "Kestrel — AIOps Incident & Root-Cause Triage Console",
+  "description": "Production-grade AIOps incident triage and root-cause analysis console powered by Adaption specialist models.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
