@@ -367,15 +367,29 @@ async function tryServerlessProxy(
     headers['x-adaption-key'] = apiKey;
   }
 
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 60000);
+  const startTime = performance.now();
+
   let res: Response;
   try {
     res = await fetch('/api/triage', {
       method: 'POST',
       headers,
       body: JSON.stringify({ logs }),
+      signal: controller.signal,
     });
-  } catch {
+  } catch (err) {
+    window.clearTimeout(timeoutId);
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new TriageExecutionError(
+        'Adaption API request timed out after 60,000ms.',
+        Math.round(performance.now() - startTime),
+      );
+    }
     return { handled: false };
+  } finally {
+    window.clearTimeout(timeoutId);
   }
 
   const contentType = (res.headers.get('content-type') || '').toLowerCase();
@@ -412,7 +426,30 @@ async function tryServerlessProxy(
     );
   }
 
-  return { handled: true, response: parsed as unknown as TriageResponse };
+  const normalizedResponse: TriageResponse = {
+    ...(parsed as unknown as TriageResponse),
+    mode: 'live',
+  };
+
+  return { handled: true, response: normalizedResponse };
+}
+
+export async function probeServerApiMode(): Promise<ApiMode | null> {
+  try {
+    const res = await fetch('/api/triage', { method: 'GET' });
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    const text = await res.text();
+    if (!res.ok || text.trim().startsWith('<') || contentType.includes('text/html')) {
+      return null;
+    }
+    const data = JSON.parse(text) as { mode?: unknown };
+    if (data.mode === 'live' || data.mode === 'preview') {
+      return data.mode;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export async function runTriageAnalysis(rawLogs: string): Promise<TriageResponse> {
@@ -444,7 +481,7 @@ export async function runTriageAnalysis(rawLogs: string): Promise<TriageResponse
 
   // 3. Attempt direct browser fetch; if blocked by CORS, automatically fall back with cors_fallback badge
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 20000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 60000);
   const startTime = performance.now();
 
   try {
@@ -559,6 +596,14 @@ export async function runTriageAnalysis(rawLogs: string): Promise<TriageResponse
       throw err;
     }
 
+    const latency_ms = Math.round(performance.now() - startTime);
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new TriageExecutionError(
+        'Adaption API request timed out after 60,000ms.',
+        latency_ms,
+      );
+    }
+
     const message = err instanceof Error ? err.message : String(err);
     const isCorsOrNetwork =
       err instanceof TypeError || /failed to fetch|networkerror|cors|load failed/i.test(message);
@@ -566,14 +611,6 @@ export async function runTriageAnalysis(rawLogs: string): Promise<TriageResponse
     if (isCorsOrNetwork) {
       // Browser blocked direct cross-origin fetch — gracefully fall back for preview
       return buildSimulatedResponse(logs, 'cors_fallback');
-    }
-
-    const latency_ms = Math.round(performance.now() - startTime);
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new TriageExecutionError(
-        'Request to Adaption API timed out after 20,000ms.',
-        latency_ms,
-      );
     }
 
     throw new TriageExecutionError(`Adaption API request error: ${message}`, latency_ms);

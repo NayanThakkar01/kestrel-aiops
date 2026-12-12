@@ -177,6 +177,15 @@ function getServerApiKey(request: Request): string {
   return (nodeProcess?.env?.ADAPTION_API_KEY || '').trim();
 }
 
+export async function GET(request: Request): Promise<Response> {
+  const apiKey = getServerApiKey(request);
+  return jsonResponse({
+    status: 'operational',
+    mode: apiKey ? 'live' : 'preview',
+    model: ADAPTION_MODEL,
+  });
+}
+
 export async function POST(request: Request): Promise<Response> {
   let body: { logs?: unknown } | undefined;
   try {
@@ -209,7 +218,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 25000);
+  const timeoutId = setTimeout(() => controller.abort(), 60000);
   const startTime = performance.now();
 
   try {
@@ -332,7 +341,7 @@ export async function POST(request: Request): Promise<Response> {
     return jsonResponse(
       {
         error: isAbort
-          ? 'Adaption API request timed out after 25,000ms.'
+          ? 'Adaption API request timed out after 60,000ms.'
           : err instanceof Error
             ? `Failed to reach Adaption API: ${err.message}`
             : 'Unexpected error communicating with Adaption API.',

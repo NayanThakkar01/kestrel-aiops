@@ -11,6 +11,7 @@ import { INCIDENT_PRESETS } from './data/presets';
 import {
   clearStoredApiKey,
   getCurrentApiMode,
+  probeServerApiMode,
   runTriageAnalysis,
   setStoredApiKey,
   TriageExecutionError,
@@ -35,6 +36,18 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [runs, setRuns] = useState<TelemetryRun[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void probeServerApiMode().then((serverMode) => {
+      if (!cancelled && serverMode === 'live') {
+        setApiMode('live');
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
